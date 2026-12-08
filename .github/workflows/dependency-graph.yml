@@ -1,0 +1,25 @@
+name: Update Dependency Graph
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch: # Lets you trigger a test run manually in the Actions tab
+
+permissions:
+  contents: write # Required to upload snapshots to GitHub's Dependency Graph API
+
+jobs:
+  dependency-graph:
+    if: github.repository_owner == 'opencadc' || github.event_name == 'workflow_dispatch'
+    uses: opencadc/.github/.github/workflows/reusable-dependency-graph.yml@main
+    with:
+      projects: >-
+        [
+            "cadc-jsqlparser-compat",
+            "cadc-tap", "cadc-tap-schema", "cadc-adql", 
+            "cadc-tap-server",
+            "cadc-tap-server-pg", "cadc-tap-server-oracle",
+            "cadc-tap-tmp",
+            "youcat"
+        ]
