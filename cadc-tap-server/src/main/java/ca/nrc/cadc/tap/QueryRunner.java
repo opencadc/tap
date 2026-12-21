@@ -72,6 +72,8 @@ package ca.nrc.cadc.tap;
 import ca.nrc.cadc.dali.tables.votable.VOTableDocument;
 import ca.nrc.cadc.dali.tables.votable.VOTableWriter;
 import ca.nrc.cadc.log.WebServiceLogInfo;
+import ca.nrc.cadc.net.HttpConstants;
+import ca.nrc.cadc.net.TransientException;
 import ca.nrc.cadc.rest.SyncOutput;
 import ca.nrc.cadc.tap.schema.SchemaDesc;
 import ca.nrc.cadc.tap.schema.TableDesc;
@@ -111,6 +113,7 @@ import javax.naming.InitialContext;
 import javax.naming.NameNotFoundException;
 import javax.sql.DataSource;
 import org.apache.log4j.Logger;
+import org.springframework.jdbc.CannotGetJdbcConnectionException;
 
 /**
  * Implementation of the JobRunner interface from the UWS framework. This is the
@@ -133,7 +136,7 @@ public class QueryRunner implements JobRunner {
     private static final Logger log = Logger.getLogger(QueryRunner.class);
 
     private static final String TAPUSER_DATASOURCE_NAME = "jdbc/tapuser";
-
+    
     protected Job job;
     private JobUpdater jobUpdater;
     private SyncOutput syncOutput;
@@ -150,6 +153,7 @@ public class QueryRunner implements JobRunner {
     private final int responseCodeOnUserFail = 400;
     private final int responseCodeOnPermissionDenied = 403;
     private final int responseCodeOnSystemFail = 500;
+    private final int responseCodeOnTransientFail = 503;
 
     public QueryRunner() {
         this.returnHELD = false;
@@ -385,12 +389,16 @@ public class QueryRunner implements JobRunner {
             try {
                 if (maxRows == null || maxRows > 0) {
                     log.debug("getting database connection...");
-                    if (query.isTapSchemaQuery()) {
-                        log.debug("tap_schema query");
-                        connection = tapSchemaDataSource.getConnection();
-                    } else {
-                        log.debug("regular query");
-                        connection = queryDataSource.getConnection();
+                    try {
+                        if (query.isTapSchemaQuery()) {
+                            log.debug("tap_schema query");
+                            connection = tapSchemaDataSource.getConnection();
+                        } else {
+                            log.debug("regular query");
+                            connection = queryDataSource.getConnection();
+                        }
+                    } catch (Exception connectEx) {
+                        throw new ConnectException(connectEx.getMessage(), connectEx);
                     }
 
                     t2 = System.currentTimeMillis();
@@ -544,6 +552,9 @@ public class QueryRunner implements JobRunner {
             } else if (t instanceof AccessControlException) {
                 logInfo.setSuccess(true);
                 errorCode = responseCodeOnPermissionDenied;
+            } else if (isTransientConnectionFailure((Exception) t)) {
+                logInfo.setSuccess(false);
+                errorCode = responseCodeOnTransientFail;
             } else {
                 logInfo.setSuccess(false);
                 errorCode = responseCodeOnSystemFail;
@@ -570,10 +581,13 @@ public class QueryRunner implements JobRunner {
                 String filename = "error_" + job.getID() + "." + ewriter.getExtension();
                 if (syncOutput != null) {
                     syncOutput.setCode(errorCode);
-                    syncOutput.setHeader("Content-Type", ewriter.getErrorContentType());
-                    syncOutput.setHeader("Content-Length", Integer.toString(emsg.length()));
+                    if (errorCode == responseCodeOnTransientFail) {
+                        syncOutput.setHeader(HttpConstants.HDR_RETRY_AFTER, "30"); // seconds
+                    }
+                    syncOutput.setHeader(HttpConstants.HDR_CONTENT_TYPE, ewriter.getErrorContentType());
+                    syncOutput.setHeader(HttpConstants.HDR_CONTENT_LENGTH, Integer.toString(emsg.length()));
                     String disp = "inline; filename=\"" + filename + "\"";
-                    syncOutput.setHeader("Content-Disposition", disp);
+                    syncOutput.setHeader(HttpConstants.HDR_CONTENT_DISPOSITION, disp);
                     Writer w = new OutputStreamWriter(syncOutput.getOutputStream());
                     w.write(emsg);
                     w.flush();
@@ -650,4 +664,36 @@ public class QueryRunner implements JobRunner {
         }
     }
 
+    // detect transient failures (eg connection pool exhausted) so sync output can respond with a 503
+    protected boolean isTransientConnectionFailure(Exception ex) {
+        Throwable current = ex;
+        while (current != null) {
+            if (current instanceof TransientException) {
+                // typically a failure in custom query transformation
+                // eg call to another service or upload URL responds with 503
+                return true;
+            }
+            // Standard JDBC 4+ transient hierarchy (HikariCP, modern drivers)
+            if (current instanceof java.sql.SQLTransientException) {
+                log.debug("isTransientConnectionFailure: true - SQLTransientException " + current.getClass().getName());
+                return true;
+            }
+            if (current instanceof java.sql.SQLNonTransientException) {
+                log.debug("isTransientConnectionFailure: false - SQLNonTransientException " + current.getClass().getName());
+                return false;
+            }
+            
+            // TODO: could add more sketchy mechanisms here, eg look at current.getClass().getName()
+            
+            log.debug("isTransientConnectionFailure: checking cause in " + current.getClass().getName());
+            current = current.getCause();
+        }
+        return false;
+    }
+
+    private static class ConnectException extends Exception {
+        ConnectException(String msg, Exception cause) {
+            super(msg, cause);
+        }
+    }
 }
