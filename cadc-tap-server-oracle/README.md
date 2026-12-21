@@ -8,11 +8,6 @@ ALMA currently has a [sample implementation](https://github.com/opencadc/alma/tr
 
 This has been tested with Oracle 19.
 
-For TAP **UPLOAD**, use `ca.nrc.cadc.tap.upload.OracleUploadManager` instead of
-`BasicUploadManager`. It loads rows through `TableLoader`, which binds DALI `point` /
-`polygon` cells as `MDSYS.SDO_GEOMETRY` (generic `TableLoader` leaves them as DALI objects and
-Oracle JDBC reports *invalid column type*, typically on `position_bounds` first).
-
 Other upload xtypes (`uuid`, `uri`, `interval`, `timestamp`) use `OracleDataTypeMapper` for DDL and
 `TableLoader` value conversion; no extra loader logic is required for those columns.
 
