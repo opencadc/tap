@@ -71,6 +71,7 @@ package ca.nrc.cadc.tap.writer.format;
 
 import ca.nrc.cadc.dali.util.Format;
 import ca.nrc.cadc.tap.TapSelectItem;
+import ca.nrc.cadc.tap.schema.TapDataType;
 
 public class OracleFormatFactory extends DefaultFormatFactory {
     /**
@@ -100,5 +101,10 @@ public class OracleFormatFactory extends DefaultFormatFactory {
     @Override
     protected Format<Object> getRegionFormat(TapSelectItem columnDesc) {
         return new OracleRegionFormat();
+    }
+
+    @Override
+    protected Format<Object> getUUIDFormat(TapSelectItem columnDesc) {
+        return new OracleUUIDFormat();
     }
 }

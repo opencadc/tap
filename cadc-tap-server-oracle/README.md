@@ -6,7 +6,10 @@ ALMA currently has a [sample implementation](https://github.com/opencadc/alma/tr
 
 ## Requirements
 
-This has been tested with Oracle 11 _g_ XE, 12, and 19.
+This has been tested with Oracle 19.
+
+Other upload xtypes (`uuid`, `uri`, `interval`, `timestamp`) use `OracleDataTypeMapper` for DDL and
+`TableLoader` value conversion; no extra loader logic is required for those columns.
 
 In order to use the ADQL `CONTAINS` and `INTERSECTS` functions, it is necessary to have `SDO_GEOMETRY` columns that 
 contain the shape data, so that Oracle can create a Spatial Index on it.  It is necessary for your database to have
